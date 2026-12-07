@@ -1,7 +1,9 @@
 # Kools
 
-A menu bar toolkit for macOS: Repo Radar, a drag-and-drop Shelf, Quit on Close,
-Finder cut and paste and a Clipboard history, behind one icon. Every feature except Repo Radar starts off.
+A menu bar toolkit for macOS: Repo Radar, an Agents health check, a drag-and-drop Shelf,
+Quit on Close, Finder cut and paste and a Clipboard history, behind one icon. Every feature
+except Repo Radar and Agents starts off. Repo Radar scans on its own. Agents does nothing
+until you open its tab, and starts MCP servers only when you press Check Now.
 
 Shelf, Quit on Close and Cut & Paste follow features from
 [Vorssaint](https://github.com/vorssaint/vorssaint-utils). The code here is written
@@ -47,7 +49,7 @@ Live Activity, by a small colored pill with only the icon of the most urgent act
 
 ## Panel
 
-Clicking the icon opens a panel with two tabs for now: **Repo Radar**, and **Tools** for
+Clicking the icon opens a panel with three tabs: **Repo Radar**, **Agents**, and **Tools** for
 the small features (Shelf, Quit on Close, Cut & Paste, Clipboard), one card each with its own switch.
 Each main feature added later gets its own tab, before Tools: Tools always stays last.
 A dot on a tab or card shows it needs something. The panel reopens on the tab you used
@@ -184,6 +186,64 @@ For repos in iCloud, eviction is checked with `lstat` first. If any files are ev
 
 Scans run at launch, every 5 minutes, when the menu opens (if the last scan is over
 30 seconds old), and from the refresh button.
+
+## Agents
+
+Shows whether your AI coding agents are in working order: MCP servers, config sync and
+session data, with a dot on the tab when something is wrong. The dot is not in the menu bar icon, and the panel
+header still says "All good" for repo state only.
+
+- **MCP servers**: which of Claude Code's MCP servers are connected, down, or need
+  sign-in. Down servers and servers that need sign-in come first; connected ones collapse to a
+  count, and a server with an unrecognised status is listed as "Other status". The check runs only when you press **Check Now**, because Claude Code starts every
+  configured MCP server to find out. A server that is down lights the dot. One that only needs
+  sign-in is listed without a dot. A check that fails or times out says so; it never shows
+  servers as connected. The servers run as children of Kools, so they may inherit the
+  Accessibility permission you gave Kools; leave Check Now alone if that matters to you.
+- **Ignore**: a down or needs-sign-in server has an **Ignore** button. It moves the server
+  to a collapsed **Ignored (n)** group at the bottom of the section and takes it out of the
+  dot. The group shows each server's current state, so an ignored server that reconnects
+  shows as connected and stays there until you press **Stop Ignoring**. Only the server's
+  name is saved, matched exactly (`foo` does not hide `foo bar`), and names stay saved even
+  when a check no longer lists them. **Settings ▸ Agents** lists them with **Remove** and
+  **Reset**. Ignoring only changes what Kools shows: it does not turn the server off in
+  Claude Code, and Check Now still starts it.
+- **Config sync**: whether the shared agent config in `~/.agents` has drifted from what
+  Claude Code, Codex and OpenCode use. Drift shows the changes `agents-sync --check` lists and
+  lights the dot. Kools only looks; run `agents-sync` yourself to apply them. Read when the
+  tab opens.
+- **Session data**: how many folders and how much space `~/.claude/projects` and
+  `~/.t3/scratch` take. Claude Code deletes old transcripts itself (30 days unless
+  `cleanupPeriodDays` says otherwise) and keeps memory, so Kools does not touch them. The
+  scratch folder is only counted. **Remove N Empty Folders…** removes Claude project folders
+  that contain no files at all (not even `.DS_Store` or anything in `memory/`) and haven't
+  changed in 24 hours. It asks first, checks each folder again right before removing it, and
+  skips any that gained a file. Read when the tab opens.
+
+A section hides itself when its tool is missing: no `claude` command, no
+`~/.agents/bin/agents-sync`, or no session folders.
+
+### What Agents can run
+
+Two fixed commands, no others, and neither takes input from anywhere:
+
+| When | Command | Limit |
+|---|---|---|
+| Check Now | `/bin/zsh -ilc 'cd ~ && exec claude mcp list'` | 60 s |
+| Tab opens | `/bin/zsh -ilc 'cd ~ && exec ~/.agents/bin/agents-sync --check'` | 30 s |
+
+They run through a login shell because an app started from Finder has a bare `PATH` with no
+`claude` or node. The shell reads your zsh setup files, so a `PATH` that is set up only in
+another shell (bash or fish, say) isn't seen, and the tool shows as missing or unreadable.
+
+Each command runs in its own process group with no input and no terminal. Output is read into
+memory only, capped at 1 MB, and never logged, saved or shown whole: `claude mcp list` prints
+URLs with secret tokens, so Kools keeps only each server's name and state. A command that
+passes its limit is stopped (SIGTERM, then SIGKILL) along with the processes in its group; a
+server that starts its own session can outlive it. The only change Kools itself makes to your
+files is `rmdir` on empty folders in `~/.claude/projects`, after you confirm. The commands it
+runs can write files too (Claude Code and its servers refresh tokens and caches). Kools never
+reads transcripts.
 
 ## Build and run
 

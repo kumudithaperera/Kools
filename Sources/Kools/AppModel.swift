@@ -2,7 +2,8 @@ import AppKit
 import KoolsCore
 import Observation
 
-/// Settings that survive relaunches. Every new feature starts off.
+/// Settings that survive relaunches. Each feature that acts on its own starts off. Repo Radar only reads, and the
+/// Agents tab does nothing until it is opened; it starts MCP servers only when you press Check Now.
 @MainActor
 @Observable
 final class Preferences {
@@ -42,6 +43,10 @@ final class Preferences {
     var autoCommitMessages: Bool {
         didSet { save(autoCommitMessages, "repoRadar.autoCommitMessages") }
     }
+    /// MCP servers the Agents tab no longer warns about. Names only.
+    var ignoredServers: IgnoredServers {
+        didSet { ignoredServers.save(to: defaults) }
+    }
     /// Tab priority for the menu bar panel and the settings window.
     var tabLayout: TabLayout {
         didSet {
@@ -67,6 +72,7 @@ final class Preferences {
         clipboardEnabled = defaults.bool(forKey: "clipboard.enabled")
         clipboardPasteButton = defaults.object(forKey: "clipboard.pasteButton") as? Bool ?? true
         autoCommitMessages = defaults.object(forKey: "repoRadar.autoCommitMessages") as? Bool ?? true
+        ignoredServers = IgnoredServers.load(from: defaults)
         tabLayout = TabLayout(
             order: defaults.stringArray(forKey: "tabs.order") ?? [],
             hidden: defaults.stringArray(forKey: "tabs.hidden") ?? []
@@ -120,6 +126,7 @@ final class AccessibilityAccess {
 final class AppModel {
     let radar = RadarModel()
     let preferences = Preferences()
+    let agentHealth: AgentHealthModel
     let access = AccessibilityAccess()
     let shelf = ShelfService()
     let cutPaste = CutPasteService()
@@ -129,6 +136,7 @@ final class AppModel {
 
     init() {
         pasteButton = PasteButtonService(clipboard: clipboard)
+        agentHealth = AgentHealthModel(preferences: preferences)
         preferences.onChange = { [weak self] in self?.apply() }
         access.onChange = { [weak self] in self?.apply() }
         cutPaste.onCut = { [weak self] urls in self?.shelf.parkCut(urls) }
@@ -161,6 +169,7 @@ final class AppModel {
     func badge(for tab: PanelTab) -> StatusBadge? {
         switch tab {
         case .repoRadar: StatusBadge.top(reports: radar.allReports, needsPermission: false)
+        case .agents: agentHealth.badge
         case .tools: needsPermission ? .permission : nil
         }
     }

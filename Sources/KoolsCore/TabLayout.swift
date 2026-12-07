@@ -17,7 +17,7 @@ extension PriorityItem {
 /// The tabs of the menu bar panel. Each main feature gets its own tab; small
 /// features share the Tools tab.
 public enum PanelTab: String, PriorityItem {
-    case repoRadar, tools
+    case repoRadar, agents, tools
 
     /// Tools holds the small features, so it closes the tab bar.
     public static var pinnedLast: PanelTab? { .tools }
@@ -25,6 +25,7 @@ public enum PanelTab: String, PriorityItem {
     public var title: String {
         switch self {
         case .repoRadar: "Repo Radar"
+        case .agents: "Agents"
         case .tools: "Tools"
         }
     }
@@ -32,6 +33,7 @@ public enum PanelTab: String, PriorityItem {
     public var symbol: String {
         switch self {
         case .repoRadar: "arrow.triangle.branch"
+        case .agents: "waveform.path.ecg"
         case .tools: "square.grid.2x2"
         }
     }

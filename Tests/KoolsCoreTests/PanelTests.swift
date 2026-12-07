@@ -4,13 +4,13 @@ import XCTest
 
 final class PriorityOrderTests: XCTestCase {
     func testDefaultOrderShowsEverything() {
-        XCTAssertEqual(TabLayout().visible, [.repoRadar, .tools])
+        XCTAssertEqual(TabLayout().visible, [.repoRadar, .agents, .tools])
         XCTAssertEqual(ToolLayout().visible, [.shelf, .quitOnClose, .cutPaste, .clipboard])
     }
 
     func testSavedOrderIsRepairedNotLost() {
         // Old saves listed the tools as tabs; those names are dropped.
-        XCTAssertEqual(TabLayout(order: ["shelf", "tools", "cutPaste"]).order, [.repoRadar, .tools])
+        XCTAssertEqual(TabLayout(order: ["shelf", "tools", "cutPaste"]).order, [.repoRadar, .agents, .tools])
         XCTAssertEqual(ToolLayout(order: ["cutPaste", "bogus", "cutPaste"]).order, [.cutPaste, .shelf, .quitOnClose, .clipboard])
     }
 
@@ -25,17 +25,43 @@ final class PriorityOrderTests: XCTestCase {
     }
 
     func testToolsTabStaysLast() {
-        XCTAssertEqual(TabLayout(order: ["tools", "repoRadar"]).order, [.repoRadar, .tools])
+        XCTAssertEqual(TabLayout(order: ["tools", "repoRadar"]).order, [.repoRadar, .agents, .tools])
         var layout = TabLayout()
-        layout.move(fromOffsets: [1], toOffset: 0)
-        XCTAssertEqual(layout.order, [.repoRadar, .tools], "moving Tools up is undone")
-        layout.move(fromOffsets: [0], toOffset: 2)
-        XCTAssertEqual(layout.order, [.repoRadar, .tools], "nothing goes below Tools")
+        layout.move(fromOffsets: [2], toOffset: 0)
+        XCTAssertEqual(layout.order, [.repoRadar, .agents, .tools], "moving Tools up is undone")
+        layout.move(fromOffsets: [0], toOffset: 3)
+        XCTAssertEqual(layout.order, [.agents, .repoRadar, .tools], "nothing goes below Tools")
         XCTAssertNil(ToolItem.pinnedLast)
     }
 
+    func testAgentsTabSitsBetweenRepoRadarAndTools() {
+        XCTAssertEqual(PanelTab.allCases, [.repoRadar, .agents, .tools])
+        XCTAssertEqual(PanelTab.agents.title, "Agents")
+        var layout = TabLayout()
+        layout.move(fromOffsets: [1], toOffset: 0)
+        XCTAssertEqual(layout.order, [.agents, .repoRadar, .tools], "Agents can be moved like Repo Radar")
+    }
+
+    func testSavedTwoTabLayoutsSurviveTheNewTab() {
+        // Saved before the Agents tab existed.
+        let plain = TabLayout(order: ["repoRadar", "tools"])
+        XCTAssertEqual(plain.order, [.repoRadar, .agents, .tools])
+        XCTAssertEqual(plain.visible, [.repoRadar, .agents, .tools])
+
+        let reversed = TabLayout(order: ["tools", "repoRadar"], hidden: ["repoRadar"])
+        XCTAssertEqual(reversed.order, [.repoRadar, .agents, .tools])
+        XCTAssertEqual(reversed.hidden, [.repoRadar], "hidden stays hidden; Agents is shown")
+        XCTAssertEqual(reversed.visible, [.agents, .tools])
+        XCTAssertEqual(reversed.opening(lastUsed: "tools"), .tools)
+
+        let hiddenTools = TabLayout(order: ["repoRadar", "tools"], hidden: ["tools"])
+        XCTAssertEqual(hiddenTools.visible, [.repoRadar, .agents])
+        XCTAssertEqual(hiddenTools.savedOrder, ["repoRadar", "agents", "tools"])
+        XCTAssertEqual(hiddenTools.savedHidden, ["tools"])
+    }
+
     func testLastVisibleItemCannotBeHidden() {
-        var layout = TabLayout(hidden: ["tools"])
+        var layout = TabLayout(hidden: ["tools", "agents"])
         layout.setHidden(.repoRadar, true)
         XCTAssertEqual(layout.visible, [.repoRadar])
         XCTAssertEqual(ToolLayout(hidden: ToolItem.allCases.map(\.rawValue)).visible, [.shelf])
@@ -46,7 +72,7 @@ final class PriorityOrderTests: XCTestCase {
         XCTAssertEqual(layout.opening(lastUsed: "tools"), .tools)
         XCTAssertEqual(layout.opening(lastUsed: "shelf"), .repoRadar)
         XCTAssertEqual(layout.opening(lastUsed: nil), .repoRadar)
-        XCTAssertEqual(TabLayout(hidden: ["repoRadar"]).opening(lastUsed: "repoRadar"), .tools)
+        XCTAssertEqual(TabLayout(hidden: ["repoRadar"]).opening(lastUsed: "repoRadar"), .agents)
     }
 
     func testSavedHiddenFollowsOrder() {
