@@ -98,6 +98,7 @@ struct KoolsPanel: View {
     private var content: some View {
         switch activeTab {
         case .repoRadar: RadarPanelTab(radar: model.radar, autoSuggest: model.preferences.autoCommitMessages)
+        case .agents: AgentPanelTab(model: model.agentHealth)
         case .tools: ToolsPanelTab(model: model)
         }
     }

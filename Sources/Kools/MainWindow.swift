@@ -28,6 +28,7 @@ struct MainWindow: View {
     private func page(for tab: PanelTab) -> some View {
         switch tab {
         case .repoRadar: RepoRadarTab(radar: model.radar, preferences: model.preferences)
+        case .agents: AgentsTab(preferences: model.preferences)
         case .tools: ToolsTab(model: model)
         }
     }
@@ -222,6 +223,45 @@ private struct RepoRadarTab: View {
 
     private var needingAttention: [RepoReport] {
         radar.allReports.filter { $0.severity >= .attention }
+    }
+}
+
+// MARK: Agents
+
+private struct AgentsTab: View {
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        Form {
+            Section {
+                if preferences.ignoredServers.names.isEmpty {
+                    Text("No ignored servers.").foregroundStyle(.secondary)
+                }
+                ForEach(preferences.ignoredServers.names, id: \.self) { name in
+                    HStack {
+                        Text(name).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Remove") { preferences.ignoredServers.stopIgnoring(name) }
+                    }
+                }
+                Button("Reset", role: .destructive) { preferences.ignoredServers.reset() }
+                    .disabled(preferences.ignoredServers.names.isEmpty)
+            } header: {
+                Text("Ignored MCP servers")
+            } footer: {
+                Text("Ignoring only changes what Kools shows. The server stays enabled in Claude Code, and Check Now still starts it. Names are matched exactly and are kept even when a server is no longer listed.")
+            }
+
+            Section {
+                LabeledContent("MCP servers", value: "Only when you press Check Now")
+                LabeledContent("Config sync", value: "When the Agents tab opens")
+                LabeledContent("Session folders", value: "When the Agents tab opens")
+            } header: {
+                Text("When Kools looks")
+            } footer: {
+                Text("Check Now runs `claude mcp list`, which starts every MCP server Claude Code has. Those servers run as children of Kools and may inherit its Accessibility permission. The sync check runs `agents-sync --check`, which writes nothing. Empty folders in ~/.claude/projects are removed only when you confirm.")
+            }
+        }
     }
 }
 
