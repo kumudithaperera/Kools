@@ -55,14 +55,16 @@ public enum QuitOnClose {
     /// Quit only when both sources agree there is nothing left. Accessibility
     /// can miss windows on other Spaces, so the window server gets a vote too,
     /// including windows on other Spaces but not hidden ones. When the two disagree the app stays open:
-    /// a missed quit is harmless, a wrong one is not.
+    /// a missed quit is harmless, a wrong one is not. A hidden app (⌘H) has
+    /// every window ordered out, so it never counts as having closed them.
     public static func shouldQuit(
         bundleID: String?,
         rule: Rule,
+        appIsHidden: Bool = false,
         accessibilityWindowCount: Int,
         serverWindows: [ServerWindow]
     ) -> Bool {
-        guard let bundleID, rule.includes(bundleID) else { return false }
+        guard let bundleID, rule.includes(bundleID), !appIsHidden else { return false }
         return accessibilityWindowCount == 0 && !serverWindows.contains(where: \.isUserWindow)
     }
 }

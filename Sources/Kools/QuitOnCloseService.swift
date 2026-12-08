@@ -4,8 +4,8 @@ import os
 
 /// Quits chosen apps when their last window closes. Watches each running
 /// chosen app's windows through Accessibility and, half a second after one
-/// closes, quits the app if `QuitOnClose.shouldQuit` agrees. Apps quit the
-/// normal way, so unsaved documents still ask first.
+/// closes or focus moves, quits the app if `QuitOnClose.shouldQuit` agrees.
+/// Apps quit the normal way, so unsaved documents still ask first.
 @MainActor
 final class QuitOnCloseService {
     private static let log = Logger(subsystem: "local.kools", category: "quit-on-close")
@@ -15,6 +15,11 @@ final class QuitOnCloseService {
     private var watchers: [pid_t: WindowWatcher] = [:]
     private var pendingChecks: [pid_t: Task<Void, Never>] = [:]
     private var workspaceObservers: [NSObjectProtocol] = []
+    /// Failed watcher attempts per app. An app still launching refuses
+    /// Accessibility observers for a while, so a failed one is retried.
+    private var watcherFailures: [pid_t: Int] = [:]
+    private var retryTask: Task<Void, Never>?
+    private static let maxWatcherAttempts = 15
 
     func update(active: Bool, rule: QuitOnClose.Rule) {
         self.rule = rule
@@ -37,6 +42,22 @@ final class QuitOnCloseService {
                 }
             })
         }
+        // Activating an app is a fresh chance to watch it: it has finished
+        // launching, or its activation policy has changed since.
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let pid { self.watcherFailures[pid] = nil }
+                self.syncWatchers()
+                if let pid { self.watchers[pid]?.watchCurrentWindows() }
+            }
+        })
+        // Accessibility lists only the current Space's windows, so windows on
+        // other Spaces get their watch once they come into view.
+        workspaceObservers.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchers.values.forEach { $0.watchCurrentWindows() } }
+        })
         syncWatchers()
     }
 
@@ -45,6 +66,9 @@ final class QuitOnCloseService {
         workspaceObservers.removeAll()
         pendingChecks.values.forEach { $0.cancel() }
         pendingChecks.removeAll()
+        retryTask?.cancel()
+        retryTask = nil
+        watcherFailures.removeAll()
         watchers.values.forEach { $0.invalidate() }
         watchers.removeAll()
     }
@@ -63,26 +87,48 @@ final class QuitOnCloseService {
             watchers[pid] = nil
             pendingChecks.removeValue(forKey: pid)?.cancel()
         }
+        watcherFailures = watcherFailures.filter { wantedPIDs.contains($0.key) }
+
+        var needsRetry = false
         for app in wanted where watchers[app.processIdentifier] == nil {
             let pid = app.processIdentifier
-            if let watcher = WindowWatcher(pid: pid, onWindowClosed: { [weak self] in self?.windowClosed(in: app) }) {
+            guard watcherFailures[pid, default: 0] < Self.maxWatcherAttempts else { continue }
+            if let watcher = WindowWatcher(pid: pid, onWindowsChanged: { [weak self] in self?.scheduleCheck(for: app) }) {
                 watchers[pid] = watcher
+                watcherFailures[pid] = nil
+            } else {
+                watcherFailures[pid, default: 0] += 1
+                needsRetry = true
+            }
+        }
+        if needsRetry, retryTask == nil {
+            retryTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, let self else { return }
+                self.retryTask = nil
+                self.syncWatchers()
             }
         }
     }
 
     /// Closing several windows at once (⌥⌘W) gives one check, not many.
-    private func windowClosed(in app: NSRunningApplication) {
+    /// A busy app can fail to answer Accessibility while it closes a window,
+    /// so an unanswered check is tried again a few times.
+    private func scheduleCheck(for app: NSRunningApplication, attempt: Int = 0) {
         let pid = app.processIdentifier
         pendingChecks[pid]?.cancel()
         pendingChecks[pid] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: attempt == 0 ? .milliseconds(500) : .seconds(1))
             guard !Task.isCancelled, let self, !app.isTerminated else { return }
             self.pendingChecks[pid] = nil
-            guard let axCount = AX.elements(AX.application(pid), kAXWindowsAttribute)?.count else { return }
+            guard let axCount = Self.accessibilityWindowCount(of: pid) else {
+                if attempt < 3 { self.scheduleCheck(for: app, attempt: attempt + 1) }
+                return
+            }
             let quit = QuitOnClose.shouldQuit(
                 bundleID: app.bundleIdentifier,
                 rule: self.rule,
+                appIsHidden: app.isHidden,
                 accessibilityWindowCount: axCount,
                 serverWindows: Self.serverWindows(of: pid)
             )
@@ -90,6 +136,18 @@ final class QuitOnCloseService {
                 Self.log.notice("Quitting \(app.bundleIdentifier ?? "?", privacy: .public): last window closed")
                 app.terminate()
             }
+        }
+    }
+
+    /// How many windows Accessibility lists for the app on the current Space,
+    /// or nil when the app does not answer. Some apps report "no value"
+    /// instead of an empty list once their last window is gone.
+    private static func accessibilityWindowCount(of pid: pid_t) -> Int? {
+        var count: CFIndex = 0
+        switch AXUIElementGetAttributeValueCount(AX.application(pid, timeout: 0.5), kAXWindowsAttribute as CFString, &count) {
+        case .success: return count
+        case .noValue: return 0
+        default: return nil
         }
     }
 
@@ -141,23 +199,25 @@ private enum WindowServer {
 }
 
 /// Accessibility notifications for one app: new or reshown windows get a
-/// "destroyed" watch, and a destroyed window calls `onWindowClosed`.
+/// "destroyed" watch. A destroyed window, or focus moving between windows,
+/// calls `onWindowsChanged`: apps that hide a closed window (Mail, VLC,
+/// Electron apps) never destroy it, but focus leaves it.
 @MainActor
 private final class WindowWatcher {
     private let app: AXUIElement
     private let observer: AXObserver
-    private let onWindowClosed: () -> Void
+    private let onWindowsChanged: () -> Void
 
-    init?(pid: pid_t, onWindowClosed: @escaping () -> Void) {
+    init?(pid: pid_t, onWindowsChanged: @escaping () -> Void) {
         var observer: AXObserver?
         guard AXObserverCreate(pid, windowWatcherCallback, &observer) == .success, let observer else { return nil }
         self.app = AX.application(pid)
         self.observer = observer
-        self.onWindowClosed = onWindowClosed
+        self.onWindowsChanged = onWindowsChanged
 
         guard add(kAXWindowCreatedNotification, to: app) else { return nil }
-        // Apps that hide a closed window (Mail, VLC, Electron apps) show it
-        // again without a "window created", so rescan when focus moves.
+        // Apps that hide a closed window show it again without a "window
+        // created", so rescan when focus moves.
         add(kAXFocusedWindowChangedNotification, to: app)
         add(kAXMainWindowChangedNotification, to: app)
         watchCurrentWindows()
@@ -181,15 +241,16 @@ private final class WindowWatcher {
             add(kAXUIElementDestroyedNotification, to: element)
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
             watchCurrentWindows()
+            onWindowsChanged()
         case kAXUIElementDestroyedNotification:
-            onWindowClosed()
+            onWindowsChanged()
         default:
             break
         }
     }
 
     /// Already-watched windows are skipped by Accessibility, so this is safe to repeat.
-    private func watchCurrentWindows() {
+    func watchCurrentWindows() {
         AX.elements(app, kAXWindowsAttribute)?.forEach { add(kAXUIElementDestroyedNotification, to: $0) }
     }
 }

@@ -92,6 +92,11 @@ final class QuitOnCloseTests: XCTestCase {
         XCTAssertTrue(QuitOnClose.shouldQuit(bundleID: "com.apple.Preview", rule: rule, accessibilityWindowCount: 0, serverWindows: helpers))
     }
 
+    func testHiddenAppIsNeverQuit() {
+        let hidden = [QuitOnClose.ServerWindow(layer: 0, width: 800, height: 600, alpha: 1, isOrderedIn: false)]
+        XCTAssertFalse(QuitOnClose.shouldQuit(bundleID: "com.apple.Preview", rule: rule, appIsHidden: true, accessibilityWindowCount: 0, serverWindows: hidden))
+    }
+
     func testAllAppsQuitsAnythingExceptExemptions() {
         let all = QuitOnClose.Rule(allApps: true, selected: ["com.apple.Preview"], exempt: ["com.apple.Notes"])
         XCTAssertTrue(QuitOnClose.shouldQuit(bundleID: "com.example.Other", rule: all, accessibilityWindowCount: 0, serverWindows: []))
