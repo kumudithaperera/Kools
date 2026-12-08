@@ -103,6 +103,7 @@ final class ClipboardService {
 
     private func makePanel() -> ShelfPanel {
         let panel = ShelfPanel(content: ClipboardView(service: self))
+        panel.setContentSize(ClipboardView.size)
         // Bottom right, so it stays clear of the shelf at the middle of the edge.
         panel.place(near: nil)
         if let visible = NSScreen.main?.visibleFrame {

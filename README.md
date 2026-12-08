@@ -86,8 +86,8 @@ Finder is in front and you're not typing in a text field. Needs Accessibility.
 ## Clipboard
 
 Copy text and a small clipboard panel opens in the bottom right corner with what you
-copied. It hides itself after a few seconds, unless the pointer is on it or you click into
-it. The same lists are in the Clipboard card in the Tools tab, and the card opens the
+copied. The panel shows the latest two copies; scroll for older ones. It hides itself after
+a few seconds, unless the pointer is on it or you click into it. The same lists are in the Clipboard card in the Tools tab, and the card opens the
 floating panel without a copy. Clicking a row copies it again.
 
 - **History** keeps text for 12 hours after it was copied, then drops it. At most 50 items,

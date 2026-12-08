@@ -2,8 +2,10 @@ import AppKit
 import KoolsCore
 import SwiftUI
 
-/// The floating clipboard shelf.
+/// The floating clipboard shelf, sized to show two copies at a time.
 struct ClipboardView: View {
+    static let size = CGSize(width: 280, height: 202)
+
     let service: ClipboardService
 
     var body: some View {
@@ -27,10 +29,10 @@ struct ClipboardView: View {
 
             Divider()
 
-            ClipboardBrowser(service: service)
+            ClipboardBrowser(service: service, evenRows: true)
                 .padding(8)
         }
-        .frame(width: 280, height: 320)
+        .frame(width: Self.size.width, height: Self.size.height)
         .glassSurface(in: .rect(cornerRadius: Metrics.shelfCorner), fallback: AnyShapeStyle(.regularMaterial))
     }
 }
@@ -38,6 +40,8 @@ struct ClipboardView: View {
 /// History and Notes behind one switch. Clicking a row copies it.
 struct ClipboardBrowser: View {
     let service: ClipboardService
+    /// Gives every history row the same height, so a whole number of rows fits.
+    var evenRows = false
 
     var body: some View {
         @Bindable var service = service
@@ -50,7 +54,7 @@ struct ClipboardBrowser: View {
             .labelsHidden()
 
             switch service.tab {
-            case .history: HistoryList(entries: service.history.entries, copy: service.copy(_:), remove: service.remove(_:))
+            case .history: HistoryList(entries: service.history.entries, evenRows: evenRows, copy: service.copy(_:), remove: service.remove(_:))
             case .notes: NotesList(service: service)
             }
         }
@@ -61,6 +65,7 @@ struct ClipboardBrowser: View {
 
 private struct HistoryList: View {
     let entries: [ClipboardEntry]
+    let evenRows: Bool
     let copy: (String) -> Void
     let remove: (ClipboardEntry) -> Void
 
@@ -76,7 +81,7 @@ private struct HistoryList: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(entries) { entry in
-                        HistoryRow(entry: entry, copy: { copy(entry.text) }, remove: { remove(entry) })
+                        HistoryRow(entry: entry, evenRows: evenRows, copy: { copy(entry.text) }, remove: { remove(entry) })
                     }
                 }
             }
@@ -86,6 +91,7 @@ private struct HistoryList: View {
 
 private struct HistoryRow: View {
     let entry: ClipboardEntry
+    let evenRows: Bool
     let copy: () -> Void
     let remove: () -> Void
     @State private var isHovered = false
@@ -97,6 +103,8 @@ private struct HistoryRow: View {
                 Text(entry.preview).lineLimit(2).font(.callout)
                 Text("\(Text(entry.copiedAt, style: .relative)) ago").font(.caption2).foregroundStyle(.tertiary)
             }
+            // The height of a two-line copy, so one-line copies take the same room.
+            .frame(minHeight: evenRows ? 45 : nil)
             Spacer(minLength: 0)
             if justCopied {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
@@ -154,7 +162,7 @@ private struct NotesList: View {
                 ContentUnavailableView {
                     Label("No notes yet", systemImage: "note.text")
                 } description: {
-                    Text("Keep short text you paste often. Notes stay until you delete them.")
+                    Text("Keep text you paste often.")
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
