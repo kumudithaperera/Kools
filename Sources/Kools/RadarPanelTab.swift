@@ -6,8 +6,6 @@ import SwiftUI
 /// repo for its findings and actions.
 struct RadarPanelTab: View {
     let radar: RadarModel
-    /// Fetch a commit message from T3 Code as soon as a repo with changes opens.
-    var autoSuggest = true
     @State private var expanded: String?
     @State private var showWorktrees = false
 
@@ -94,7 +92,7 @@ struct RadarPanelTab: View {
 
     private func rows(_ reports: [RepoReport]) -> some View {
         ForEach(reports) { report in
-            RepoRow(report: report, radar: radar, autoSuggest: autoSuggest, isExpanded: expanded == report.id) {
+            RepoRow(report: report, radar: radar, isExpanded: expanded == report.id) {
                 withAnimation(.snappy(duration: 0.2)) {
                     expanded = expanded == report.id ? nil : report.id
                 }
@@ -138,7 +136,6 @@ struct RadarPanelTab: View {
 private struct RepoRow: View {
     let report: RepoReport
     let radar: RadarModel
-    let autoSuggest: Bool
     let isExpanded: Bool
     let toggle: () -> Void
     @State private var isHovered = false
@@ -254,13 +251,12 @@ private struct RepoRow: View {
                         if writing {
                             ProgressView().controlSize(.mini)
                         } else {
-                            Image(systemName: "sparkles")
+                            Label(commitMessage.isEmpty ? "Generate" : "Regenerate", systemImage: "sparkles")
                         }
                     }
-                    .buttonStyle(.borderless)
-                    .frame(width: 18, height: 20)
+                    .controlSize(.small)
                     .disabled(writing)
-                    .help(commitMessage.isEmpty ? "Ask T3 Code for a commit message" : "Ask T3 Code for a new message")
+                    .help(commitMessage.isEmpty ? "Ask T3 Code to write a commit message. Nothing is committed." : "Ask T3 Code for a new message. Nothing is committed.")
                 }
                 if case .failed(let reason) = suggestion {
                     Text("Couldn't get a message from T3 Code: \(reason). The agent will write one when you commit.")
@@ -292,7 +288,6 @@ private struct RepoRow: View {
         .padding(8)
         .background(Color.accentColor.opacity(0.07), in: .rect(cornerRadius: Metrics.tileCorner))
         .onAppear {
-            if commits, autoSuggest { radar.suggestCommitMessage(for: report) }
             fill(from: suggestion)
         }
         .onChange(of: suggestion) { _, new in fill(from: new) }
@@ -308,7 +303,7 @@ private struct RepoRow: View {
     private func caption(commits: Bool, writing: Bool) -> String {
         guard commits else { return "Runs in a T3 Code thread you can follow and answer." }
         if writing { return "You can commit now; the agent will finish the message itself." }
-        if commitMessage.isEmpty { return "The agent writes the message from the diff when you commit." }
+        if commitMessage.isEmpty { return "Press Generate to draft a message, or leave it blank and the agent writes one when you commit." }
         return commitMessage == filledMessage
             ? "Message from T3 Code. Edit it if you like; the commit runs in the same thread."
             : "Your message is used as written; the commit runs in a T3 Code thread."

@@ -38,11 +38,6 @@ final class Preferences {
     var clipboardPasteButton: Bool {
         didSet { save(clipboardPasteButton, "clipboard.pasteButton") }
     }
-    /// Ask T3 Code for a commit message when a repo with changes is opened.
-    /// On by default.
-    var autoCommitMessages: Bool {
-        didSet { save(autoCommitMessages, "repoRadar.autoCommitMessages") }
-    }
     /// MCP servers the Agents tab no longer warns about. Names only.
     var ignoredServers: IgnoredServers {
         didSet { ignoredServers.save(to: defaults) }
@@ -71,7 +66,6 @@ final class Preferences {
         cutPasteEnabled = defaults.bool(forKey: "cutPaste.enabled")
         clipboardEnabled = defaults.bool(forKey: "clipboard.enabled")
         clipboardPasteButton = defaults.object(forKey: "clipboard.pasteButton") as? Bool ?? true
-        autoCommitMessages = defaults.object(forKey: "repoRadar.autoCommitMessages") as? Bool ?? true
         ignoredServers = IgnoredServers.load(from: defaults)
         tabLayout = TabLayout(
             order: defaults.stringArray(forKey: "tabs.order") ?? [],
