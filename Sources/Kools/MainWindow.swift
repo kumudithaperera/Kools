@@ -187,14 +187,6 @@ private struct RepoRadarTab: View {
                 Text("Every repo, with its actions, is in the Repo Radar tab of the menu bar panel. ↑↓ counts are as of the last fetch.")
             }
 
-            Section {
-                Toggle("Get commit messages from T3 Code automatically", isOn: $preferences.autoCommitMessages)
-            } header: {
-                Text("Git actions")
-            } footer: {
-                Text("Opening a repo with changes asks T3 Code, in the background, for a commit message, so you don't have to write one. That starts one T3 thread per set of changes, and the commit reuses it. Turned off, the ✨ button asks on demand.")
-            }
-
             Section("Needs attention") {
                 if needingAttention.isEmpty {
                     Text("Nothing needs attention.").foregroundStyle(.secondary)
